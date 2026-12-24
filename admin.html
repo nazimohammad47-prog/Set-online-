@@ -25,12 +25,17 @@ dialog{border:0;border-radius:26px;background:var(--c);color:inherit;width:min(9
 const ph=p=>`<div class="ph">${p.image?`<img loading="lazy" src="${esc(p.image)}" alt="${esc(p.name)}">`:'👗'}</div>`,off=p=>p.old>p.price?Math.round((1-p.price/p.old)*100):0;
 const price=p=>(off(p)?`<span class="off">${off(p).toLocaleString('fa-IR')}٪</span> <del>${money(p.old)}</del><br>`:'')+`<b>${money(p.price)}</b>`;
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}},store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
-let P=load('set_admin',null),edit=-1,imgs=[];const CATS=['مانتو شلوار','شال و روسری','کیف','شومیز','لباس مجلسی','لباس زیر','لباس اسپرت','مردانه'];
+let P=[],edit=-1,imgs=[],base=null,ready=false;const CATS=['مانتو شلوار','شال و روسری','کیف','شومیز','لباس مجلسی','لباس زیر','لباس اسپرت','مردانه'];
+const api=()=>`https://api.github.com/repos/${location.hostname.split('.')[0]}/${location.pathname.split('/')[1]}/`;
+const head=a=>({Authorization:'Bearer '+load('set_token',''),Accept:a});
+async function remoteSha(){const g=await fetch(api()+'contents/products.json',{headers:head('application/vnd.github.object+json'),cache:'no-store'});if(g.status===404)return;if(!g.ok)throw g.status;return(await g.json()).sha}
+async function latest(){if(load('set_token',''))try{const sha=await remoteSha();const r=await fetch(api()+'git/blobs/'+sha,{headers:head('application/vnd.github.raw+json'),cache:'no-store'});if(r.ok){base=sha;return await r.json()}}catch(e){}
+const r=await fetch('products.json?'+Date.now(),{cache:'no-store'});if(!r.ok)throw r.status;return r.json()}
 const thumbs=()=>$('th').innerHTML=imgs.map((x,n)=>`<button data-a="rm" data-i="${n}" title="حذف عکس"><img src="${esc(x)}" alt=""></button>`).join('');
 const F=[['name','نام'],['price','قیمت فروش (تومان)'],['old','قیمت قبل از تخفیف (اختیاری)'],['size','سایزها، با ویرگول'],['category','دسته'],['desc','توضیحات']];
 function show(){const q=$('q').value;$('stats').innerHTML=[['محصول',P.length],['ناموجود',P.filter(p=>p.sold).length],['شگفت‌انگیز',P.filter(p=>p.hot).length]].map(([t,n])=>`<div class="card"><b>${n.toLocaleString('fa-IR')}</b> ${t}</div>`).join('');
 $('list').innerHTML=P.map((p,i)=>(p.name+p.category).includes(q)?`<div class="card">${ph(p)}<div>${esc(p.name)}</div>${price(p)}<button class="w" data-a="e" data-i="${i}">ویرایش</button><button class="w" data-a="s" data-i="${i}">${p.sold?'موجود کن':'ناموجود کن'}</button><button class="w ${p.hot?'on':''}" data-a="h" data-i="${i}">✨ شگفت‌انگیز</button><button class="w" data-a="c" data-i="${i}">کپی</button><button class="w" data-a="d" data-i="${i}">حذف</button></div>`:'').join('')}
-function keep(){if(!store('set_admin',P))alert('حافظه پر است؛ همین حالا products.json را دانلود کنید.');show()}
+function keep(){store('set_dirty',1);if(!store('set_admin',P))alert('حافظه پر است؛ همین حالا products.json را دانلود کنید.');show()}
 function form(i){edit=i;const p=P[i]||{};imgs=[...(p.images||(p.image?[p.image]:[]))];$('dlg').innerHTML=F.map(([k,t])=>`<input id="f_${k}" placeholder="${t}" value="${esc(p[k])}" ${k==='price'||k==='old'?'type="number"':''} ${k==='category'?'list="cl"':''}>`).join('')+`<datalist id="cl">${[...new Set([...CATS,...P.map(x=>x.category)])].map(c=>`<option value="${esc(c)}">`).join('')}</datalist><label>📷 افزودن عکس (چند تا هم می‌شود)<input type="file" id="photo" accept="image/*" multiple></label><small>برای حذف، روی عکس بزنید.</small><div class="thumbs" id="th"></div>`+'<button class="p w" data-a="save">ذخیره</button><button class="w" data-a="x">بستن</button>';$('dlg').showModal();thumbs()}
 document.onclick=e=>{const t=e.target.closest('[data-a]');if(!t)return;const a=t.dataset.a,i=+t.dataset.i;
 if(a==='rm'){imgs.splice(i,1);return thumbs()}
@@ -39,17 +44,18 @@ if(a==='save'){const p={...P[edit]};for(const[k]of F)p[k]=$('f_'+k).value.trim()
 if(a==='s')P[i].sold=!P[i].sold;if(a==='h')P[i].hot=!P[i].hot;if(a==='c')P.splice(i+1,0,{...P[i],name:P[i].name+' (کپی)'});if(a==='d'){if(!confirm('حذف شود؟'))return;P.splice(i,1)}keep()};
 document.onchange=e=>{const f=e.target.files&&e.target.files[0];if(!f)return;
 if(e.target.id==='photo')[...e.target.files].forEach(g=>{const m=new Image();m.onload=()=>{const c=document.createElement('canvas'),k=Math.min(1,700/Math.max(m.width,m.height));c.width=m.width*k;c.height=m.height*k;c.getContext('2d').drawImage(m,0,0,c.width,c.height);imgs.push(c.toDataURL('image/jpeg',.7));thumbs()};m.src=URL.createObjectURL(g)});
-if(e.target.id==='imp')f.text().then(x=>{const d=JSON.parse(x);if(!Array.isArray(d))throw 0;if(confirm('فهرست فعلی جایگزین شود؟')){P=d;keep()}}).catch(()=>alert('فایل معتبر نیست.'))};
+if(e.target.id==='imp')f.text().then(x=>{const d=JSON.parse(x);if(!Array.isArray(d))throw 0;if(confirm('فهرست فعلی جایگزین شود؟')){P=d;ready=true;keep()}}).catch(()=>alert('فایل معتبر نیست.'))};
 $('new').onclick=()=>form(-1);
 $('key').onclick=()=>{const t=prompt('کلید GitHub را اینجا بچسبانید (خالی = پاک شود):');if(t!==null){store('set_token',t.trim());$('msg').textContent=t.trim()?'کلید ذخیره شد.':'کلید پاک شد.'}};
-$('pub').onclick=async()=>{const token=load('set_token','');if(!token)return alert('اول کلید انتشار را تنظیم کنید.');
-const owner=location.hostname.split('.')[0],repo=location.pathname.split('/')[1],url=`https://api.github.com/repos/${owner}/${repo}/contents/products.json`,h={Authorization:'Bearer '+token,Accept:'application/vnd.github.object+json'};
+$('pub').onclick=async()=>{if(!load('set_token',''))return alert('اول کلید انتشار را تنظیم کنید.');if(!ready)return alert('فهرست سایت هنوز بارگذاری نشده است. صفحه را دوباره باز کنید.');
 $('pub').disabled=true;$('msg').textContent='در حال انتشار…';
-try{const g=await fetch(url,{headers:h,cache:'no-store'});if(!g.ok&&g.status!==404)throw g.status;const sha=g.ok?(await g.json()).sha:undefined;
+try{const sha=await remoteSha();if(sha!==base&&!confirm('فهرست سایت ممکن است تغییر کرده باشد (مثلاً از انبارداری). با انتشار، آن تغییرات پاک می‌شود. ادامه می‌دهید؟'))throw 'لغو شد';
 const bytes=new TextEncoder().encode(JSON.stringify(P));let bin='';for(let i=0;i<bytes.length;i+=8192)bin+=String.fromCharCode(...bytes.subarray(i,i+8192));
-const r=await fetch(url,{method:'PUT',headers:h,body:JSON.stringify({message:'update products',content:btoa(bin),sha})});if(!r.ok)throw r.status;
-$('msg').textContent='✅ منتشر شد. چند دقیقه دیگر در سایت دیده می‌شود.'}
-catch(e){$('msg').textContent='❌ منتشر نشد ('+e+'). کلید و اینترنت را بررسی کنید.'}$('pub').disabled=false};$('q').oninput=show;
+const r=await fetch(api()+'contents/products.json',{method:'PUT',headers:head('application/vnd.github+json'),body:JSON.stringify({message:'update products',content:btoa(bin),sha})});if(!r.ok)throw r.status;
+base=(await r.json()).content.sha;store('set_dirty',0);$('msg').textContent='✅ منتشر شد. چند دقیقه دیگر در سایت دیده می‌شود.'}
+catch(e){$('msg').textContent='❌ منتشر نشد ('+e+').'}$('pub').disabled=false};$('q').oninput=show;
 $('out').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(P)],{type:'application/json'}));a.download='products.json';a.click()};
-if(P)show();else fetch('products.json',{cache:'no-store'}).then(r=>r.json()).catch(()=>[]).then(d=>{P=d;show()});
+(async()=>{const saved=load('set_admin',null);
+if(saved&&load('set_dirty',0)&&confirm('تغییرات منتشرنشده دارید. نگه داشته شوند؟ (لغو = دریافت فهرست تازه از سایت)')){P=saved;ready=true;return show()}
+try{P=await latest();ready=true;store('set_admin',P);store('set_dirty',0)}catch(e){P=saved||[];$('msg').textContent='فهرست تازه دریافت نشد.'}show()})();
 </script></body></html>
